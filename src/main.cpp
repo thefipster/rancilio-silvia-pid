@@ -3,10 +3,11 @@
 void setup()
 {
   Serial.begin(SERIAL_BAUD);
+  Serial.write("starting");
 
   Wifi.Connect();
-  server.on("/", []() {
-    server.send(418, "text/plain", "Hi! I'm actually a coffee machine.");
+  server.on("/", HTTP_GET, [](AsyncWebServerRequest *request) {
+    request->send(200, "text/plain", "Hi! I'm a coffee machine.");
   });
 
   ElegantOTA.begin(&server);
@@ -18,6 +19,7 @@ void setup()
   Interface.Subscribe();
 
   Pid = new PidController(&State);
+  Serial.write("started");
 }
 
 void loop()
@@ -26,6 +28,7 @@ void loop()
   Mqtt.Loop();
   Interface.Loop();
   Pid->Loop();
+  ElegantOTA.loop();
 }
 
 void callback(char *topic, byte *payload, unsigned int length)

@@ -9,6 +9,8 @@
 #include <StateModel.h>
 
 #include <Arduino.h>
+#include <WiFi.h>
+#include <ESPAsyncWebServer.h>
 #include <ElegantOTA.h>
 #include <PubSubClient.h>
 
@@ -20,8 +22,7 @@
 WiFiClient WifiClient;
 PubSubClient MqttClient(WifiClient);
 WifiConnection Wifi(HOSTNAME, WIFI_SSID, WIFI_PASS);
-WebServer server(80);
-
+AsyncWebServer server(80);
 StateModel State;
 
 MqttConnection Mqtt(&MqttClient, MQTT_IP, MQTT_PORT);

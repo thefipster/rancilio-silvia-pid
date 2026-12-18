@@ -71,8 +71,9 @@ void MqttInterface::Callback(char *topic, byte *payload, unsigned int length)
 
     double value = atof(message.c_str());
 
-    if (strcmp(topic, TARGET_SUB_TOPIC) == 0)
-        state->setpoint = value;
+    if (strcmp(topic, TARGET_SUB_TOPIC) == 0) {
+        state->setpoint = value;   
+    }
 
     if (strcmp(topic, COLDSTART_SUB_TOPIC) == 0)
         state->coldstart = value;
