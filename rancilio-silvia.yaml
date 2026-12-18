@@ -27,15 +27,18 @@ substitutions:
   target_temperature_min: "80.0"
   target_temperature_max: "100.0"
   default_coldstart_temperature: "85.0"
+  coldstart_temperature_min: "60"
+  coldstart_temperature_max: "95"
   default_duty_cap: "0.2"
   default_kp: "0.055"
   default_ki: "0.255"
   default_kd: "0.0"
+  pid_gain_max: "1.0"             # upper bound of the Kp/Ki/Kd numbers; autotune results are clamped to it
   pwm_period: 5s
 
   # Safety: fixed in firmware, deliberately never exposed as an entity (S3)
   overtemp_cutoff: "130.0"        # boiler at or above this latches the heater off
-  overtemp_reset_margin: "10.0"   # Reset fault only works below cutoff minus this margin
+  overtemp_reset_margin: "10.0"   # the Reset fault button only works below cutoff minus this margin
 
 esphome:
   name: ${name}
@@ -235,48 +238,34 @@ binary_sensor:
     device_class: problem
     lambda: return id(fault_latched) || std::isnan(id(boiler_temp).state);
 
+# Shared settings of the Kp/Ki/Kd numbers (ESPHome ignores top-level keys starting with ".").
+.pid_gain: &pid_gain
+  platform: template
+  entity_category: config
+  mode: box
+  min_value: 0
+  max_value: ${pid_gain_max}
+  step: 0.001
+  restore_value: true
+  optimistic: true
+  on_value:
+    - script.execute: apply_pid_tuning
+
 number:
-  - platform: template
+  - <<: *pid_gain
     id: pid_kp
     name: Kp
-    entity_category: config
-    mode: box
-    min_value: 0
-    max_value: 1
-    step: 0.001
     initial_value: ${default_kp}
-    restore_value: true
-    optimistic: true
-    on_value:
-      - script.execute: apply_pid_tuning
 
-  - platform: template
+  - <<: *pid_gain
     id: pid_ki
     name: Ki
-    entity_category: config
-    mode: box
-    min_value: 0
-    max_value: 1
-    step: 0.001
     initial_value: ${default_ki}
-    restore_value: true
-    optimistic: true
-    on_value:
-      - script.execute: apply_pid_tuning
 
-  - platform: template
+  - <<: *pid_gain
     id: pid_kd
     name: Kd
-    entity_category: config
-    mode: box
-    min_value: 0
-    max_value: 1
-    step: 0.001
     initial_value: ${default_kd}
-    restore_value: true
-    optimistic: true
-    on_value:
-      - script.execute: apply_pid_tuning
 
   - platform: template
     id: heater_duty_cap
@@ -295,8 +284,8 @@ number:
     entity_category: config
     device_class: temperature
     unit_of_measurement: °C
-    min_value: 60
-    max_value: 95
+    min_value: ${coldstart_temperature_min}
+    max_value: ${coldstart_temperature_max}
     step: 1
     initial_value: ${default_coldstart_temperature}
     restore_value: true
@@ -355,10 +344,13 @@ interval:
           if (kp == id(pid_kp).state && ki == id(pid_ki).state && kd == id(pid_kd).state) return;
           id(autotune_pending) = false;
           ESP_LOGI("autotune", "Persisting autotune result kp=%.5f ki=%.5f kd=%.5f", kp, ki, kd);
-          // The numbers only accept 0..1; clamp so the PID and the stored values agree.
-          for (auto [number, value] : {std::make_pair(id(pid_kp), kp), std::make_pair(id(pid_ki), ki),
-                                       std::make_pair(id(pid_kd), kd)}) {
-            if (value < 0.0f || value > 1.0f)
-              ESP_LOGW("autotune", "%s=%.5f is outside 0..1 and was clamped", number->get_name().c_str(), value);
-            number->make_call().set_value(clamp(value, 0.0f, 1.0f)).perform();
-          }
+          // The numbers only accept 0..pid_gain_max; clamp so the PID and the stored values agree.
+          const float gain_max = ${pid_gain_max};
+          auto persist = [gain_max](auto *number, const char *gain, float value) {
+            if (value < 0.0f || value > gain_max)
+              ESP_LOGW("autotune", "%s=%.5f is outside 0..%.3f and was clamped", gain, value, gain_max);
+            number->make_call().set_value(clamp(value, 0.0f, gain_max)).perform();
+          };
+          persist(id(pid_kp), "kp", kp);
+          persist(id(pid_ki), "ki", ki);
+          persist(id(pid_kd), "kd", kd);

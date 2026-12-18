@@ -103,8 +103,8 @@ All safety decisions sit in the heater gate between the PID and the SSR. Nothing
 
 | ID | Behaviour |
 |---|---|
-| S1 | When the boiler reading is invalid (no data for more than 2 s, a parity failure, or no reading at all since boot), the heater is off and **Fault** is on. Heating resumes on its own once valid readings return. |
-| S2 | When the boiler reaches **130 °C**, the heater switches off immediately and the fault is **latched**. **Reset fault** clears it only while the boiler reads valid and below 120 °C. A power cycle also clears it. |
+| S1 | When the boiler reading is invalid (no data for more than 2 s, `sensor_timeout`, a parity failure, or no reading at all since boot), the heater is off and **Fault** is on. Heating resumes on its own once valid readings return. |
+| S2 | When the boiler reaches **130 °C** (`overtemp_cutoff`), the heater switches off immediately and the fault is **latched**. **Reset fault** clears it only while the boiler reads valid and below 120 °C (cutoff minus `overtemp_reset_margin`). A power cycle also clears it. |
 | S3 | The cutoff is fixed in the firmware (`overtemp_cutoff` substitution). Home Assistant cannot change it. |
 | S4 | Heating never depends on WiFi, Home Assistant or OTA. The device doesn't reboot when Home Assistant is absent. A long WiFi outage triggers ESPHome's standard WiFi reboot, after which target and tuning are restored. |
 | S5 | After boot, the SSR stays off until the first valid boiler reading. The climate then runs in HEAT with the restored target and tuning. |
