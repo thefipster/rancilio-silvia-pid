@@ -1,154 +1,139 @@
 # Rancilio Silvia PID
 
-Yet another implementation of a PID controller for the Rancilio Silvia Coffee Machine. Using an ESP32 (ESP8266 should work as well) with a solid state relay and a TSIC 306 temperature probe the boiler temperature can be controller within one degree celsius.
+An [ESPHome](https://esphome.io) PID controller for the Rancilio Silvia boiler. An ESP32 reads the boiler temperature from a TSIC 306 probe and switches the heating element through a solid state relay (SSR). It holds the boiler within about one degree Celsius.
 
-The coffee machine connects to a MQTT broker to publish sensor data. Control parameters for the pid loop can also be set via MQTT topics. These topics can be used to integrate the coffee maker into `home assistant`.
+Home Assistant discovers the device automatically over the encrypted ESPHome native API. You don't need any YAML on the Home Assistant side. Regulation runs entirely on the device: it keeps heating safely when WiFi or Home Assistant is down, and every setting persists on the device.
 
-The firmware can be updated via the OTA endpoint `/update`.
+**ESP32 only.** The last Arduino/PlatformIO firmware (MQTT based) is tagged [`v1-arduino`](https://github.com/thefipster/rancilio-silvia-pid/tree/v1-arduino).
 
 ## Table of Contents
 
-- [Rancilio Silvia PID](#rancilio-silvia-pid)
-  - [Table of Contents](#table-of-contents)
-  - [Hardware](#hardware)
-    - [ESP 32 NodeMCU Dev Kit C](#esp-32-nodemcu-dev-kit-c)
-    - [TSIC 306 Temperature Probes](#tsic-306-temperature-probes)
-    - [Solid State Relay](#solid-state-relay)
-  - [Setup](#setup)
-  - [OTAU](#otau)
-  - [MQTT Topics](#mqtt-topics)
-    - [Availability Topics](#availability-topics)
-    - [Sensor Topics](#sensor-topics)
-    - [Control Topics](#control-topics)
-      - [Target](#target)
-      - [Coldstart](#coldstart)
-      - [Window](#window)
-      - [Cycle](#cycle)
-      - [P Value](#p-value)
-      - [I Value](#i-value)
-      - [D Value](#d-value)
-  - [Contributing](#contributing)
-  - [Thanks and Credits](#thanks-and-credits)
-  - [License](#license)
+- [Hardware](#hardware)
+- [Setup and flashing](#setup-and-flashing)
+- [Home Assistant entities](#home-assistant-entities)
+- [How the control works](#how-the-control-works)
+- [Tuning](#tuning)
+- [Safety](#safety)
+- [Bench checklist](#bench-checklist)
+- [Contributing](#contributing)
+- [Thanks and Credits](#thanks-and-credits)
+- [License](#license)
 
 ## Hardware
 
-### ESP 32 NodeMCU Dev Kit C
+| Part | Pin | Notes |
+|---|---|---|
+| ESP32 NodeMCU-32S | | Powered through the machine's main switch (see [Safety](#safety)) |
+| TSIC 306 boiler probe | GPIO34 | ZACwire, external Vcc. GPIO34 is input-only and has **no internal pull-up**, so the bus needs an external one |
+| TSIC 306 group-head probe | GPIO26 | ZACwire, external Vcc. Display only |
+| Solid state relay | GPIO13 | Switches the heating element, up to about 1.3 kW. The SSR must be rated for it |
 
-This is the microcontroller running the code. Other variants of the ESP32 and the ESP8266 should work as well, but I have not tested this.
+The TSIC 306 probes measure accurately up to 150 °C. An SSR switches fast without wear or clicking.
 
-### TSIC 306 Temperature Probes
+Pins, defaults and the overtemperature cutoff are `substitutions` at the top of [`rancilio-silvia.yaml`](rancilio-silvia.yaml). Change them there to match your wiring.
 
-These temperature probes provide accurate measurements up to 150°C and are used to measure the boiler and grouphead temperature. The connected pins can be configured in the `Pins.h` header file.
+## Setup and flashing
 
-### Solid State Relay
+1. Install ESPHome (`pip install esphome`, or use the ESPHome dashboard add-on).
+2. Copy `secrets.yaml.sample` to `secrets.yaml` and fill in your values. Generate the API encryption key with `openssl rand -base64 32`. `secrets.yaml` is gitignored: never commit it.
+3. Check the config: `esphome config rancilio-silvia.yaml`
+4. First flash over USB: `esphome run rancilio-silvia.yaml` (choose the serial port).
+5. Later updates go over the air: `esphome run rancilio-silvia.yaml` (choose the network device). OTA is password protected.
+6. In Home Assistant, accept the discovered device and enter the API encryption key.
 
-The relay is used to switch the heating coil of the boiler on and off. A solid state relay is chosen to provide fast switching without wear and click noises. The heating element can draw up to 1.3 kW which must be compatible with the relay specs. The connected pins can be configured in the `Pins.h` header file.
+Logs: `esphome logs rancilio-silvia.yaml`.
 
-## Setup
+The TSIC driver is the external component [xs5871/esphome-tsic](https://github.com/xs5871/esphome-tsic), pinned to a commit in the config.
 
-Copy the File `Credentials.h.sample` and rename it to `Credentials.h` and set appropriate values.
+### Migrating from v1
 
-Do the same for `MqttConfig.h.sample`. Explanation for the topics is provided below in the section `MQTT Topics`.
+v2 creates new entities. In Home Assistant, delete the old MQTT sensors, the `input_number` helpers, the statestream config and the related automations. The MQTT broker and the `rancilio/*` topics are no longer used by this device.
 
-## OTAU
+## Home Assistant entities
 
-The firmware of the coffee machine can be updated via OTAU using the `/update` endpoint. The hostname of the device can be cofigured with the `HOSTNAME` setting.
+| Entity | Type | Notes |
+|---|---|---|
+| Boiler | climate | Target temperature (80–100 °C, 0.5 °C steps, default 92 °C), mode HEAT/OFF, current temperature |
+| Boiler temperature | sensor (°C) | |
+| Group head temperature | sensor (°C) | Display only |
+| Heater | binary sensor | Actual SSR state |
+| PID output | sensor (%) | Raw PID output before the heater gate |
+| Fault | binary sensor (problem) | Overtemperature latched, or no valid boiler reading |
+| Kp, Ki, Kd | number (config) | PID gains |
+| Duty cap | number (config) | Maximum heater duty above coldstart |
+| Coldstart temperature | number (config) | Full power below this |
+| Autotune | button (config) | Starts the PID autotuner |
+| Reset fault | button | Clears the overtemperature latch, see [Safety](#safety) |
+| WiFi signal, Uptime, Firmware version, Restart | diagnostics | |
 
-## MQTT Topics
+The target temperature and all config numbers are stored on the device and restored after a reboot.
 
-MQTT is used to communicate with the coffee machine. The topics are configured in the `MqttConfig.h`. The Client Id of the device it defined by the `MQTT_CLIENTID` setting.
+## How the control works
 
-### Availability Topics
+```
+TSIC boiler ─► Boiler temperature ─► PID climate ─► heater gate ─► slow PWM (5 s) ─► SSR
+                      │                                  ▲
+                      └─► ≥ 130 °C: latch fault ─────────┘
+TSIC group head ─► Group head temperature (display only)
+```
 
-`MQTT_STATE_TOPIC`
+- The boiler probe is read every 0.5 s. The PID computes on every reading, so 0.5 s is the loop rate.
+- The PID output (0–1) goes to the **heater gate**. The gate is the only thing that drives the SSR. It decides, in this order:
+  1. Fault latched, boiler reading invalid, or boiler at the cutoff → off
+  2. Climate mode OFF → off
+  3. Boiler below the coldstart temperature → full power (coldstart boost, bypasses the PID and the duty cap)
+  4. Otherwise → PID output × duty cap
+- The SSR is switched time-proportionally over a 5 s period. A level of 0.2 means 1 s on, 4 s off.
+- The climate always boots in HEAT mode. The machine's main switch is the real on/off switch.
 
-This topic can be used to check if the coffee machine is turned on by checking for the message `on` which will be published continously according to the `MQTT_HEARTBEAT_INTERVAL_MS` setting.
+## Tuning
 
-### Sensor Topics
+The defaults are converted from v1: Kp 0.055, Ki 0.255, Kd 0, duty cap 0.2, coldstart 85 °C. They are v1's gains divided by 1000, because v1's output range was 0–1000 ms and this one is 0–1. Expect some retuning.
 
-These values are published by the coffee machine when they change their values. Max rate is configured by the `MQTT_PUBLISH_INTERVAL_MS` setting. 
+- Change **Kp / Ki / Kd** in Home Assistant. Each change applies to the PID at once and is stored on the device.
+- **Duty cap** trades heat-up speed against overshoot: the 1.3 kW element easily overshoots the small boiler.
+- **Coldstart temperature** sets where the full-power boost stops.
+- **Autotune** lets the device find gains. When it finishes, the results are written into Kp/Ki/Kd so they persist. Gains outside 0–1 are clamped, and the log says so. Autotune output still goes through the heater gate, so the fault latch and the duty cap apply. With the 5 s PWM period and the duty cap, treat the results as a starting point. Start autotune near the target temperature: below coldstart the boost still gives full power.
 
-| Entity                | Setting           | Value                         |
-|-----------------------|-------------------|-------------------------------|
-| Boiler Temperature    | MQTT_BOILER_TOPIC | double / Temperature          |
-| Grouphead Temperature | MQTT_HEAD_TOPIC   | double / Temperature          |
-| PID Output            | MQTT_PID_TOPIC    | double / Control Output (0-1) |
-| Heater state          | MQTT_HEATER_TOPIC | binary / "on" or "off"        |
+The PID output sensor in the Home Assistant history is the best way to judge the tuning.
 
-### Control Topics
+## Safety
 
-These values define the control loop of the boiler heater. These values have read/write topics to set values and retrieve them. 
+All safety decisions sit in the heater gate between the PID and the SSR. Nothing upstream can bypass it: not Home Assistant, not autotune.
 
-Publish means the coffee machine will publish these topics.
+| ID | Behaviour |
+|---|---|
+| S1 | When the boiler reading is invalid (no data for more than 2 s, a parity failure, or no reading at all since boot), the heater is off and **Fault** is on. Heating resumes on its own once valid readings return. |
+| S2 | When the boiler reaches **130 °C**, the heater switches off immediately and the fault is **latched**. **Reset fault** clears it only while the boiler reads valid and below 120 °C. A power cycle also clears it. |
+| S3 | The cutoff is fixed in the firmware (`overtemp_cutoff` substitution). Home Assistant cannot change it. |
+| S4 | Heating never depends on WiFi, Home Assistant or OTA. The device doesn't reboot when Home Assistant is absent. A long WiFi outage triggers ESPHome's standard WiFi reboot, after which target and tuning are restored. |
+| S5 | After boot, the SSR stays off until the first valid boiler reading. The climate then runs in HEAT with the restored target and tuning. |
+| S6 | All of the above is enforced in one place, the heater gate. |
 
-Subscribe means the coffee machine will subscribe to these topics.
+Boot-in-HEAT assumes the ESP is powered through the machine's main switch. If yours is on permanent power, revisit that.
 
-#### Target
+## Bench checklist
 
-Defines the target temperature of the boiler.
+Run this with the SSR **not connected to mains**: watch GPIO13 with an LED or a multimeter.
 
-| Publish   | Subscribe  |
-|-----------|---|
-| MQTT_TARGET_PUB_TOPIC | MQTT_TARGET_SUB_TOPIC  |
-
-#### Coldstart
-
-Defines the boiler temperature until the heater will be constantly turned on to heat up faster in the beginning.
-
-| Publish   | Subscribe  |
-|-----------|---|
-| MQTT_COLDSTART_PUB_TOPIC | MQTT_COLDSTART_SUB_TOPIC  |
-
-#### Window
-
-After the boiler reaches the coldstart temperature, the heating element will be controlled based on time slices of this length in milliseconds
-
-| Publish   | Subscribe  |
-|-----------|---|
-| MQTT_WINDOW_PUB_TOPIC | MQTT_WINDOW_SUB_TOPIC  |
-
-#### Cycle
-
-This value is a normalized double from 0-1. The defined value is the maximum proportion of the window the heating element can be turned on. E.g. cycle of 0.2 with a window of 1000 ms means the heating element can turn on at max 200 ms out of every 1000 ms.
-
-| Publish   | Subscribe  |
-|-----------|---|
-| MQTT_CYCLE_PUB_TOPIC | MQTT_CYCLE_SUB_TOPIC  |
-
-#### P Value
-
-Weight of the proportional component. See PID Control for more information.
-
-| Publish   | Subscribe  |
-|-----------|---|
-| MQTT_P_PUB_TOPIC | MQTT_P_SUB_TOPIC  |
-
-#### I Value
-
-Weight of the integral component. See PID Control for more information.
-
-| Publish   | Subscribe  |
-|-----------|---|
-| MQTT_I_PUB_TOPIC | MQTT_I_SUB_TOPIC  |
-
-#### D Value
-
-Weight of the derivative component. See PID Control for more information.
-
-| Publish   | Subscribe  |
-|-----------|---|
-| MQTT_D_PUB_TOPIC | MQTT_D_SUB_TOPIC  |
+- Both probes read plausible values. Changing the group-head reading doesn't change the output.
+- Unplug the boiler probe: the output goes off within about 2 s and Fault turns on. Plug it back in: heating recovers (S1).
+- Boot with the boiler probe unplugged: the output stays off and Fault is on (S1, S5).
+- Flash with a temporarily low `overtemp_cutoff` to fake an overtemperature: the output goes off and stays off. Reset fault is refused while hot and works below the margin. A power cycle clears the latch (S2).
+- The cutoff isn't exposed as any Home Assistant entity (S3).
+- Stop Home Assistant or block the API: the output keeps switching, and there's no reboot after more than 15 minutes (S4).
+- Below coldstart the duty is 100 %. Above coldstart it is at most the duty cap.
+- Change Kp/Ki/Kd, the duty cap, coldstart and the target in Home Assistant, then reboot: the values are restored and applied, and the climate is in HEAT (S5).
+- Autotune output still respects the gate and the duty cap (S6).
 
 ## Contributing
-
-Since C++ is not my strongest of languages and this is my first implementation of a pid control loop, there are probably a lot of things that can be done easier or cleaner.
 
 Please feel free to dive in! [Open an issue](https://github.com/thefipster/rancilio-silvia-pid/issues/new) or submit PRs.
 
 ## Thanks and Credits
 
-Thanks to [tripplefox](https://github.com/tripplefox/TsicSensor) for implementing the TSIC sensor family under MIT license, works just great!
+- [tripplefox](https://github.com/tripplefox/TsicSensor) for the TSIC sensor library (MIT) used by the v1 firmware.
+- [xs5871/esphome-tsic](https://github.com/xs5871/esphome-tsic) for the TSIC external component (0BSD) used by this firmware.
 
 ## License
 

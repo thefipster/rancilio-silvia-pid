@@ -1,18 +1,25 @@
 # CLAUDE.md
 
-ESP32 firmware (PlatformIO, Arduino framework, C++) that runs a PID loop for a Rancilio Silvia boiler: TSIC 306 probes in, solid state relay out, MQTT for telemetry and control, ElegantOTA for firmware updates. See `README.md` for hardware, MQTT topics, and setup.
+ESPHome configuration for an ESP32 that runs a PID loop for a Rancilio Silvia boiler: TSIC 306 probes in, solid state relay out, Home Assistant over the encrypted native API, ESPHome OTA for firmware updates. See `README.md` for hardware, entities, safety behaviour and setup. The previous Arduino/PlatformIO firmware is tagged `v1-arduino`.
 
 ## Layout
 
-- `src/`: application code (`main.cpp`, `PidController`, `MqttInterface`)
-- `include/`: config headers (`Pins.h`, `Defaults.h`, `StateModel.h`) and the `*.h.sample` templates
-- `lib/`: local libraries (`MqttConnection`, `WifiConnection`, `TsicSensor`)
+- `rancilio-silvia.yaml`: the whole device config. Pins, defaults and the overtemperature cutoff are `substitutions` at the top.
+- `secrets.yaml.sample`: template for the gitignored `secrets.yaml`.
 
 ## Build
 
-- Build: `pio run`
-- Flash over USB: `pio run -t upload`; serial monitor: `pio device monitor` (115200 baud)
-- `include/Credentials.h` and `include/MqttConfig.h` are gitignored. Create them from the `.sample` files before building; never commit them.
+- Validate: `esphome config rancilio-silvia.yaml`
+- Compile: `esphome compile rancilio-silvia.yaml` (ESP-IDF framework)
+- Flash (USB first, OTA afterwards) and follow logs: `esphome run rancilio-silvia.yaml`, `esphome logs rancilio-silvia.yaml`
+- `secrets.yaml` is gitignored. Create it from `secrets.yaml.sample` before building; never commit it.
+
+## Safety invariants
+
+- The `heater_gate` template output is the only writer of the `ssr_pwm` output. Every safety decision lives in it; don't add another path to the SSR.
+- The boiler sensor's `timeout` filter must stay the last filter (it turns silence into NaN; `clamp` after it would turn NaN into a bound).
+- The overtemperature cutoff is a substitution and must never become an entity.
+- Changes are validated on the bench with the SSR disconnected from mains (checklist in `README.md`); there are no unit tests.
 
 ## Agent skills
 
