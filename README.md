@@ -79,7 +79,7 @@ TSIC group head ─► Group head temperature (display only)
 
 - The boiler probe is read every 0.5 s. The PID computes on every reading, so 0.5 s is the loop rate.
 - The PID output (0–1) goes to the **heater gate**. The gate is the only thing that drives the SSR. It decides, in this order:
-  1. Fault latched, boiler reading invalid, or boiler at the cutoff → off
+  1. Fault latched, boiler reading invalid, boiler at the cutoff, or the coldstart or duty cap number has no value → off
   2. Climate mode OFF → off
   3. Boiler below the coldstart temperature → full power (coldstart boost, bypasses the PID and the duty cap)
   4. Otherwise → PID output × duty cap
@@ -93,7 +93,7 @@ The defaults are converted from v1: Kp 0.055, Ki 0.255, Kd 0, duty cap 0.2, cold
 - Change **Kp / Ki / Kd** in Home Assistant. Each change applies to the PID at once and is stored on the device.
 - **Duty cap** trades heat-up speed against overshoot: the 1.3 kW element easily overshoots the small boiler.
 - **Coldstart temperature** sets where the full-power boost stops.
-- **Autotune** lets the device find gains. When it finishes, the results are written into Kp/Ki/Kd so they persist. Gains outside 0–1 are clamped, and the log says so. Autotune output still goes through the heater gate, so the fault latch and the duty cap apply. With the 5 s PWM period and the duty cap, treat the results as a starting point. Start autotune near the target temperature: below coldstart the boost still gives full power.
+- **Autotune** lets the device find gains. When it finishes, the results are written into Kp/Ki/Kd so they persist. Gains outside 0–1 (`pid_gain_max`) are clamped, and the log says so. Autotune output still goes through the heater gate, so the fault latch and the duty cap apply. With the 5 s PWM period and the duty cap, treat the results as a starting point. Start autotune near the target temperature: below coldstart the boost still gives full power.
 
 The PID output sensor in the Home Assistant history is the best way to judge the tuning.
 

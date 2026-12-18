@@ -30,6 +30,8 @@ substitutions:
   coldstart_temperature_min: "60"
   coldstart_temperature_max: "95"
   default_duty_cap: "0.2"
+  duty_cap_min: "0.05"
+  duty_cap_max: "1.0"
   default_kp: "0.055"
   default_ki: "0.255"
   default_kd: "0.0"
@@ -156,10 +158,12 @@ sensor:
 
   - platform: wifi_signal
     name: WiFi signal
+    entity_category: diagnostic
     update_interval: 60s
 
   - platform: uptime
     name: Uptime
+    entity_category: diagnostic
 
 climate:
   - platform: pid
@@ -191,7 +195,8 @@ climate:
 output:
   # Heater gate (S6): the PID's heat output and the only writer of ssr_pwm.
   # It runs on every PID write, i.e. on every boiler reading. Decisions, in order:
-  #   1. fault latched, boiler reading invalid or at the cutoff -> 0
+  #   1. fault latched, boiler reading invalid or at the cutoff,
+  #      or a config number (coldstart, duty cap) unset          -> 0
   #   2. climate OFF                                            -> 0
   #   3. boiler below coldstart temperature                     -> 1 (boost, bypasses PID and duty cap)
   #   4. otherwise                                              -> PID level x duty cap
@@ -271,8 +276,8 @@ number:
     id: heater_duty_cap
     name: Duty cap
     entity_category: config
-    min_value: 0.05
-    max_value: 1
+    min_value: ${duty_cap_min}
+    max_value: ${duty_cap_max}
     step: 0.05
     initial_value: ${default_duty_cap}
     restore_value: true
@@ -326,14 +331,19 @@ button:
 
   - platform: restart
     name: Restart
+    entity_category: diagnostic
 
 text_sensor:
   - platform: version
     name: Firmware version
+    entity_category: diagnostic
 
 interval:
   # Autotune keeps its results in RAM only. Once the PID's gains change after the Autotune
   # button, copy them into the numbers so they persist and survive a reboot.
+  # If autotune is aborted, autotune_pending stays set until the next gain change. That is
+  # harmless while every other gain change goes through the numbers (their values then
+  # already match the PID), but any new path that sets PID gains directly must clear it.
   - interval: 1s
     then:
       - lambda: |-
