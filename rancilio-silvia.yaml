@@ -46,10 +46,15 @@ esphome:
     then:
       # The climate keeps runtime PID parameters in RAM only: reapply the restored ones.
       - script.execute: apply_pid_tuning
-      # The machine's main switch is the real on/off, so always boot heating (D15).
+      # The machine's main switch is the real on/off, so always boot heating.
       - climate.control:
           id: boiler
           mode: HEAT
+      # The SSR starts off and only switches once the main loop runs; until its first
+      # change Heater would otherwise read "unknown" in Home Assistant.
+      - binary_sensor.template.publish:
+          id: heater
+          state: false
 
 esp32:
   board: nodemcu-32s
@@ -126,7 +131,8 @@ sensor:
                    x, static_cast<float>(${overtemp_cutoff}));
           id(heater_gate).set_level(0.0f);
 
-  # Display only: not used by the PID or by any safety decision (D16).
+  # Display only: a group-head sensor fault must never affect heating, so this sensor
+  # feeds neither the PID nor any safety decision.
   - platform: tsic
     id: group_temp
     name: Group head temperature
