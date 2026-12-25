@@ -1,5 +1,6 @@
 # Device file for the ESPHome Device Builder: identity and secrets only.
-# Everything else comes from this repo at the pinned ref. To update, bump the ref.
+# Everything else comes from this repo at the pinned ref. Set it to the latest release tag:
+# https://github.com/thefipster/rancilio-silvia-pid/tags. To update, bump the ref.
 esphome:
   name: rancilio-silvia
   friendly_name: Rancilio Silvia
@@ -7,7 +8,7 @@ esphome:
 packages:
   silvia:
     url: https://github.com/thefipster/rancilio-silvia-pid
-    ref: v2.0.0
+    ref: vX.Y.Z
     files: [rancilio-silvia.yaml]
 
 api:

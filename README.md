@@ -44,7 +44,7 @@ The repo holds the whole config, without secrets. A small device file adds the n
 | [`local.yaml`](local.yaml) | Device file that builds your working copy |
 | [`bench.yaml`](bench.yaml) | Overlay that simulates sensor faults for the [bench checklist](#bench-checklist) |
 
-**With the Device Builder:** create a device named `rancilio-silvia`, add the secrets listed in `secrets.yaml.sample`, and paste `builder/rancilio-silvia.yaml` into it. To update, bump `ref` and install.
+**With the Device Builder:** create a device named `rancilio-silvia`, add the secrets listed in `secrets.yaml.sample`, and paste `builder/rancilio-silvia.yaml` into it. Replace `vX.Y.Z` in `ref` with the [latest tag](https://github.com/thefipster/rancilio-silvia-pid/tags). To update, bump `ref` and install. In Claude Code, `/release` tags the latest `main` and does this update through the Home Assistant MCP server.
 
 **On the command line:**
 
@@ -63,7 +63,7 @@ You can flash over the air. Keep the machine switched off, with only the ESP pow
 
 1. Build `builder/starter.yaml` in the Device Builder and download the **OTA** binary, not the factory one. It must be under 1.25 MB (1310720 bytes), the app slot size of the v1 flash layout. OTA updates keep that layout, so the limit applies to later firmware too.
 2. Upload it at `http://<device>/update`. If the device can't join your WiFi, it opens the hotspot `Rancilio Silvia Rescue`. If that doesn't appear either, flash over USB.
-3. Once the device is online, replace the starter with `builder/rancilio-silvia.yaml` and install it wirelessly.
+3. Once the device is online, replace the starter with `builder/rancilio-silvia.yaml`, set `ref` to the latest tag and install it wirelessly.
 
 v2 creates new entities. In Home Assistant, delete the old MQTT sensors, the `input_number` helpers, the statestream config and the related automations. The MQTT broker and the `rancilio/*` topics are no longer used by this device.
 
