@@ -9,7 +9,7 @@ ESPHome configuration for an ESP32 that runs a PID loop for a Rancilio Silvia bo
 - `builder/`: device files for the ESPHome Device Builder: the stub that pulls the package from GitHub at a tag, and the starter firmware for the v1 migration.
 - `bench.yaml`: overlay that simulates sensor faults. Never leave it installed on a machine in use.
 - `secrets.yaml.sample`: template for the gitignored `secrets.yaml`.
-- `.claude/skills/release/`: the `/release` skill, started by the user only. It tags `main` and flashes the device. Tags are never moved, and the `ref: vX.Y.Z` in the builder stub is a placeholder to keep.
+- `.claude/skills/release/`: the `/release` skill, started by the user only. It runs the affected bench checks, tags `main` and flashes the device. Tags are never moved, and the `ref: vX.Y.Z` in the builder stub is a placeholder to keep.
 
 ## Build
 

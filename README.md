@@ -44,7 +44,7 @@ The repo holds the whole config, without secrets. A small device file adds the n
 | [`local.yaml`](local.yaml) | Device file that builds your working copy |
 | [`bench.yaml`](bench.yaml) | Overlay that simulates sensor faults for the [bench checklist](#bench-checklist) |
 
-**With the Device Builder:** create a device named `rancilio-silvia`, add the secrets listed in `secrets.yaml.sample`, and paste `builder/rancilio-silvia.yaml` into it. Replace `vX.Y.Z` in `ref` with the [latest tag](https://github.com/thefipster/rancilio-silvia-pid/tags). To update, bump `ref` and install. In Claude Code, `/release` tags the latest `main` and does this update through the Home Assistant MCP server.
+**With the Device Builder:** create a device named `rancilio-silvia`, add the secrets listed in `secrets.yaml.sample`, and paste `builder/rancilio-silvia.yaml` into it. Replace `vX.Y.Z` in `ref` with the [latest tag](https://github.com/thefipster/rancilio-silvia-pid/tags). To update, bump `ref` and install. In Claude Code, `/release` runs the affected [bench checks](#bench-checklist), tags the latest `main` and does this update through the Home Assistant MCP server.
 
 **On the command line:**
 
