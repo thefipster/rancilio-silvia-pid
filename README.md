@@ -95,8 +95,8 @@ TSIC boiler ─► Boiler temperature ─► PID climate ─► heater gate ─�
 TSIC group head ─► Group head temperature (display only)
 ```
 
-- The boiler probe is read every 0.5 s. The PID computes on every reading, so 0.5 s is the loop rate.
-- The probe signal is sometimes disturbed, and some corrupt readings pass the probe's parity check. A boiler reading more than 5 °C (`boiler_max_step`) away from the last accepted one is therefore dropped until 3 readings in a row (`boiler_jump_readings`) agree on it. The log shows each dropped reading. Smaller single errors are removed by a median over 3 readings.
+- The boiler probe is read every 0.5 s. The PID computes on every accepted reading, so 0.5 s is the loop rate.
+- The probe signal is sometimes disturbed, and some corrupt readings pass the probe's parity check. A boiler reading more than 5 °C (`boiler_max_step`) away from the last accepted one is therefore dropped until 3 readings in a row (`boiler_jump_readings`) agree on it (the jump check). The log shows each dropped reading. Smaller single errors are removed by a median over 3 readings.
 - The PID output (0–1) goes to the **heater gate**. The gate is the only thing that drives the SSR. It decides, in this order:
   1. Fault latched, boiler reading invalid, boiler at the cutoff, or the coldstart or duty cap number has no value → off
   2. Climate mode OFF → off
@@ -124,11 +124,11 @@ All safety decisions sit in the heater gate between the PID and the SSR. Nothing
 | ID | Behaviour |
 |---|---|
 | S1 | When the boiler reading is invalid (no usable reading for more than 2 s, `sensor_timeout`, or none at all since boot), the heater is off and **Fault** is on. Readings that fail the parity check or the jump check count as missing. Heating resumes on its own once valid readings return. |
-| S2 | When the boiler reaches **130 °C** (`overtemp_cutoff`), the heater switches off immediately and the fault is **latched**. The boiler heats far slower than the jump check allows, so the check doesn't delay this for a normal rise. A sudden jump to the cutoff is confirmed first, which adds 1 s. **Reset fault** clears it only while the boiler reads valid and below 120 °C (cutoff minus `overtemp_reset_margin`). Any ESP restart also clears it, but switching the machine off doesn't. At or above the cutoff the heater stays off even after a restart. |
+| S2 | When the boiler reaches **130 °C** (`overtemp_cutoff`), the heater switches off immediately and the fault is **latched**. The boiler heats far slower than the jump check allows, so the check doesn't delay this for a normal rise. A sudden jump to the cutoff is confirmed first, which adds 1 s. If the readings never agree, S1 switches the heater off. **Reset fault** clears it only while the boiler reads valid and below 120 °C (cutoff minus `overtemp_reset_margin`). Any ESP restart also clears it, but switching the machine off doesn't. At or above the cutoff the heater stays off even after a restart. |
 | S3 | The cutoff is fixed in the firmware (`overtemp_cutoff` substitution). Home Assistant cannot change it. |
 | S4 | Heating never depends on WiFi, Home Assistant or OTA. The device doesn't reboot when Home Assistant is absent. A long WiFi outage triggers ESPHome's standard WiFi reboot, after which mode, target and tuning are restored. |
 | S5 | After boot, the SSR stays off until the first valid boiler reading, which takes 3 readings that agree. The climate then runs with the restored target and tuning: in HEAT after a power cycle, in the last mode after the ESP restarted itself. |
-| S6 | All of the above is enforced in one place, the heater gate. |
+| S6 | All of the above is enforced in one place, the heater gate. The sensor filters only decide which boiler readings are valid. |
 
 Two supplies feed the machine. **Unplug both the machine and the ESP supply before opening it.**
 

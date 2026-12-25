@@ -18,10 +18,12 @@ substitutions:
   ssr_pin: GPIO13
 
   # Sensors
-  sensor_update_interval: 500ms   # also the PID loop rate: the PID computes on every boiler reading
+  sensor_update_interval: 500ms   # also the PID loop rate: the PID computes on every accepted boiler reading
   sensor_timeout: 2s              # silence longer than this makes the reading invalid (NaN)
   boiler_max_step: "5.0"          # °C; a larger change between two boiler readings is a jump
-  boiler_jump_readings: "3"       # readings in a row that must agree before a jump is believed
+  # Readings in a row that must agree before a jump is believed. Keep this many update
+  # intervals below sensor_timeout, or a short corrupt run already makes the reading invalid.
+  boiler_jump_readings: "3"
   boiler_offset: "0.0"            # calibration offset in °C
   group_offset: "0.0"
 
@@ -136,7 +138,7 @@ sensor:
       # Drops short runs of corrupt readings that pass the parity check. The boiler changes by
       # less than boiler_max_step between readings, so a larger jump is only believed once
       # boiler_jump_readings readings in a row agree on it. The first reading after boot counts
-      # as a jump too. Dropped readings are silence to the timeout below, never an old value.
+      # as a jump too. To the timeout below, dropped readings are silence.
       - lambda: |-
           static float accepted = NAN;
           static float candidate = NAN;
@@ -241,7 +243,7 @@ climate:
 
 output:
   # Heater gate (S6): the PID's heat output and the only writer of ssr_pwm.
-  # It runs on every PID write, i.e. on every boiler reading. Decisions, in order:
+  # It runs on every PID write, i.e. on every accepted boiler reading. Decisions, in order:
   #   1. fault latched, boiler reading invalid or at the cutoff,
   #      or a config number (coldstart, duty cap) unset          -> 0
   #   2. climate OFF                                            -> 0

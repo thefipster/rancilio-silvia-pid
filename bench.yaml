@@ -39,11 +39,12 @@ number:
     optimistic: true
 
 button:
-  # Two false readings in a row far above the cutoff, like a disturbed probe signal.
+  # False readings in a row far above the cutoff, like a disturbed probe signal: one fewer
+  # than the jump check would believe.
   - platform: template
     name: Bench corrupt readings
     on_press:
-      - lambda: id(sim_corrupt_readings) = 2;
+      - lambda: id(sim_corrupt_readings) = ${boiler_jump_readings} - 1;
 
 switch:
   # Suspending the driver makes it publish nothing, like a disconnected probe. The state
