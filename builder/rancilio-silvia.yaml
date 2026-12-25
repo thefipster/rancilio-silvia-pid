@@ -1,0 +1,19 @@
+# Device file for the ESPHome Device Builder: identity and secrets only.
+# Everything else comes from this repo at the pinned ref. To update, bump the ref.
+esphome:
+  name: rancilio-silvia
+  friendly_name: Rancilio Silvia
+
+packages:
+  silvia:
+    url: https://github.com/thefipster/rancilio-silvia-pid
+    ref: v2.0.0
+    files: [rancilio-silvia.yaml]
+
+api:
+  encryption:
+    key: !secret rancilio_silvia_api_key
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password

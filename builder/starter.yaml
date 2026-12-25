@@ -1,0 +1,39 @@
+# First ESPHome firmware, uploaded once through the web updater of the v1 firmware.
+# It cannot heat: it only joins the network, accepts OTA updates and holds the SSR off.
+# Use the same name and API key as builder/rancilio-silvia.yaml, which replaces it.
+esphome:
+  name: rancilio-silvia
+  friendly_name: Rancilio Silvia
+
+esp32:
+  board: nodemcu-32s
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  encryption:
+    key: !secret rancilio_silvia_api_key
+
+ota:
+  - platform: esphome
+    encryption:   # uses the API encryption key
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  # Rescue hotspot if the WiFi credentials are wrong.
+  ap:
+    ssid: Rancilio Silvia Rescue
+    password: !secret rancilio_silvia_ap_password
+
+captive_portal:
+
+# The SSR pin, driven low from boot on. Internal, so nothing can switch it on.
+switch:
+  - platform: gpio
+    id: ssr_off
+    pin: GPIO13
+    internal: true
+    restore_mode: ALWAYS_OFF

@@ -1,0 +1,42 @@
+# Bench overlay: simulates sensor faults and temperatures without opening the machine.
+# Load it together with rancilio-silvia.yaml, ONLY while the machine is switched off, and
+# replace it with the normal firmware before the machine is switched on again.
+substitutions:
+  # Feeds the simulated offset through the normal filter chain, so the real gate,
+  # cutoff and reset margin are tested.
+  boiler_offset: !lambda return id(sim_offset).state;
+
+esphome:
+  on_boot:
+    - priority: -100
+      then:
+        - if:
+            condition:
+              switch.is_on: sim_sensor_loss
+            then:
+              - component.suspend: boiler_temp
+
+number:
+  - platform: template
+    id: sim_offset
+    name: Bench temperature offset
+    unit_of_measurement: °C
+    mode: box
+    min_value: -50
+    max_value: 150
+    step: 0.5
+    initial_value: 0
+    optimistic: true
+
+switch:
+  # Suspending the driver makes it publish nothing, like a disconnected probe. The state
+  # survives a restart, to test booting without a sensor.
+  - platform: template
+    id: sim_sensor_loss
+    name: Bench sensor loss
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    turn_on_action:
+      - component.suspend: boiler_temp
+    turn_off_action:
+      - component.resume: boiler_temp

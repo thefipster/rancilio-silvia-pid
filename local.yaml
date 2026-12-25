@@ -1,0 +1,16 @@
+# Builds the working copy (rancilio-silvia.yaml) with the secrets from secrets.yaml.
+esphome:
+  name: rancilio-silvia
+  friendly_name: Rancilio Silvia
+
+packages:
+  silvia: !include rancilio-silvia.yaml
+  # bench: !include bench.yaml   # simulated faults, only while the machine is off
+
+api:
+  encryption:
+    key: !secret rancilio_silvia_api_key
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
