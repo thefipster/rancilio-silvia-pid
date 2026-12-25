@@ -13,8 +13,11 @@ to the report; on any failure or surprise, stop and ask.
 - **Device tools**: the `esphome-device-builder` and `homeassistant` tools of the `home-assistant` MCP server, for the device
   config `rancilio-silvia.yaml`. If they are missing, stop: a release needs the device.
 - **Target ref**: what gets flashed. The full commit SHA until the tag is pushed, the tag afterwards.
+- **Machine off**: `switch.kitchen_coffee_machine_socket` is `off` and its power sensor reads 0 W. The ESP has its own supply
+  and stays online. Check this right before every flash. If the socket is on or can't be read, ask the user to switch the
+  machine off; switching the socket is theirs.
 - On the device, change only the `ref` line of its config and the firmware. Mode, target, tuning and Reset fault belong to
-  the user.
+  the user. The bench checks in step 5 are the one exception.
 
 ## 1. Update main
 
@@ -42,7 +45,7 @@ Last tag: `git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*'`. Read
   - **Patch**: fixes.
 - **The file is unchanged**: there is nothing to tag. If the previous ref is the last tag, and `deployed_config_hash` equals
   `expected_config_hash`, report that and finish. Otherwise the last tag is the target ref: continue, but skip the tag in
-  step 6.
+  step 7.
 
 ## 4. Confirm
 
@@ -51,15 +54,23 @@ Show the user:
 - version, commit, and what changed for the machine, with the reason for the version level
 - the tag message: one line, in the style of the existing tags
 - the device, its previous ref and the new one
-- the items of the README's bench checklist that the changes since the previous ref affect
+- the items of the README's bench checklist that the changes since the previous ref affect, and which of them you can't run
+  yourself
+- whether the machine is off
 
-Then ask one question: do they approve compiling, pushing this tag and flashing the device, have those bench checks passed,
-and is the machine switched off? Neither the bench result nor the mains switch is visible to you, so take both from their
-answer.
+Then ask one question: do they approve flashing the bench firmware and running those checks, and, if all pass, pushing this
+tag and flashing the release, with the machine staying off until your report?
 
-Done when the user has said yes to all of it. If they pick another version, use it.
+Done when the user has said yes to all of it and the machine is off. If they pick another version, use it. If they have
+already run the checks on this commit, skip step 5.
 
-## 5. Compile the target ref
+## 5. Run the bench checks
+
+If step 4 listed any items, follow [`bench-checks.md`](bench-checks.md).
+
+Done when every listed item has passed and the config has no overlay.
+
+## 6. Compile the target ref
 
 1. Set `ref` to the target ref with `edit_config`, then run `validate_config`.
 2. `compile`, and follow the job with `get_job` until it ends.
@@ -67,9 +78,10 @@ Done when the user has said yes to all of it. If they pick another version, use 
    in the output can refer to a larger partition than the device has.
 
 If any of this fails, or the size isn't in the output, set `ref` back to the previous ref, report, and stop. No tag exists
-yet, so the version stays free.
+yet, so the version stays free. After step 5 the device still runs the bench firmware: say that the machine must stay off,
+and offer to flash the previous ref. The same goes for a stop in step 7.
 
-## 6. Tag
+## 7. Tag
 
 Check with `list_devices` that the device is still online; if not, restore the previous ref and stop. Then tag the confirmed
 commit and push only that tag:
@@ -81,22 +93,23 @@ git push origin refs/tags/<version>
 
 A pushed tag is final. A later fix gets a new version.
 
-## 7. Install
+## 8. Install
 
 1. Set `ref` to the tag and run `validate_config`.
-2. Check once more that the device is online, then `install`. Follow the compile job and the upload job until both end. If
-   the install comes back deferred, `cancel_job` it and stop.
+2. Check once more that the device is online and the machine off, then `install`. Follow the compile job and the upload job
+   until both end. If the install comes back deferred, `cancel_job` it and stop.
 
-## 8. Verify
+## 9. Verify
 
-Wait until the device has been up for more than 60 s. Before that, a crashing firmware can still be rolled back to the old
-one by the bootloader. Then check all of these:
+Wait until the device has been up for more than 60 s, when safe mode counts the boot as successful. The bootloader on this
+device is too old to roll back an update, so a crashing firmware stays installed. After 10 failed boots, safe mode should
+accept another OTA update; if it doesn't, the device needs a flash over USB. Then check all of these:
 
 - `list_devices`: online, and `deployed_config_hash` equals `expected_config_hash`.
 - `render_template` with the template below: the hash in **Firmware version** is that same hash, **Uptime** (seconds) fits a
   single restart since the flash, **Fault** is off, and both temperatures are plausible.
-- `get_logs` for 30 s: no crash, no reboot, no repeating error. A single `tsic` "Failed to read data" that clears with the
-  next reading is normal for these probes.
+- `get_logs` twice for 18 s (a single 30 s call times out): no crash, no reboot, no repeating error. A single `tsic` "Failed
+  to read data" that clears with the next reading is normal for these probes.
 
 ```
 {% set c = states.climate | map(attribute='entity_id') | select('search', 'rancilio_silvia') | first %}
@@ -106,16 +119,17 @@ one by the bootloader. Then check all of these:
 
 Done when every check has a result.
 
-## 9. Report
+## 10. Report
 
-Give the version, the previous ref and the result of each check. Remind the user that **Heater** can read on while the
-machine is off, and to stay beside the machine for the first heat-up as the README's bench section describes.
+Give the version, the previous ref and the result of each check, the bench checks included. If they ran, mention that the
+temperature history now contains simulated values. Remind the user that **Heater** can read on while the machine is off, and
+to stay beside the machine for the first heat-up as the README's bench section describes.
 
-## If step 7 or 8 fails
+## If step 8 or 9 fails
 
 Leave the tag in place, show what failed with the relevant output, and ask how to go on:
 
-- **Upload failed**: the device should still run the old firmware; confirm it with the hash in **Firmware version**. Offer to
-  retry.
+- **Upload failed**: the device should still run the firmware from before, which is the bench firmware if step 5 ran; confirm
+  it with the hash in **Firmware version**. Offer to retry.
 - **Installed but a check failed**: offer to flash the previous ref. That is another flash, so it needs its own yes, with the
   machine off. If **Fault** is on or a temperature is implausible, tell the user first to keep the machine off.
