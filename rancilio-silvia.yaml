@@ -163,6 +163,11 @@ sensor:
     update_interval: ${sensor_update_interval}
     filters:
       - offset: ${group_offset}
+      # Same as for the boiler: rejects single corrupt readings.
+      - median:
+          window_size: 3
+          send_every: 1
+          send_first_at: 1
       - timeout:
           timeout: ${sensor_timeout}
           value: nan
