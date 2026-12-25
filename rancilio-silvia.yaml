@@ -222,16 +222,17 @@ output:
     type: float
     write_action:
       - lambda: |-
-          const float boiler = id(boiler_temp).state;
+          // Not named "boiler": that would hide the climate behind id(boiler).
+          const float boiler_now = id(boiler_temp).state;
           const float coldstart = id(coldstart_temperature).state;
           const float duty_cap = id(heater_duty_cap).state;
           float level;
-          if (id(fault_latched) || std::isnan(boiler) || boiler >= ${overtemp_cutoff} ||
+          if (id(fault_latched) || std::isnan(boiler_now) || boiler_now >= ${overtemp_cutoff} ||
               std::isnan(coldstart) || std::isnan(duty_cap)) {
             level = 0.0f;
           } else if (id(boiler).mode == climate::CLIMATE_MODE_OFF) {
             level = 0.0f;
-          } else if (boiler < coldstart) {
+          } else if (boiler_now < coldstart) {
             level = 1.0f;
           } else {
             level = state * duty_cap;
@@ -338,14 +339,14 @@ button:
     on_press:
       - lambda: |-
           if (!id(fault_latched)) return;
-          const float boiler = id(boiler_temp).state;
+          const float boiler_now = id(boiler_temp).state;
           const float reset_below = ${overtemp_cutoff} - ${overtemp_reset_margin};
-          if (std::isnan(boiler) || boiler >= reset_below) {
+          if (std::isnan(boiler_now) || boiler_now >= reset_below) {
             ESP_LOGW("safety", "Reset refused: boiler must read valid and below %.1f °C", reset_below);
             return;
           }
           id(fault_latched) = false;
-          ESP_LOGI("safety", "Overtemperature latch cleared at %.1f °C", boiler);
+          ESP_LOGI("safety", "Overtemperature latch cleared at %.1f °C", boiler_now);
 
   - platform: restart
     name: Restart
