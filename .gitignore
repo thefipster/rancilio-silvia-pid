@@ -4,3 +4,6 @@ secrets.yaml
 
 # Editors
 .vscode/
+
+# Worktrees of Claude Code sessions
+.claude/worktrees/
