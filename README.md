@@ -23,7 +23,7 @@ Home Assistant discovers the device automatically over the encrypted ESPHome nat
 
 | Part | Pin | Notes |
 |---|---|---|
-| ESP32 NodeMCU-32S | | Powered through the machine's main switch (see [Safety](#safety)) |
+| ESP32 NodeMCU-32S | | Always on: has its own 5 V supply that the machine's mains switch or socket doesn't cut |
 | TSIC 306 boiler probe | GPIO34 | ZACwire, external Vcc. GPIO34 is input-only and has **no internal pull-up**, so the bus needs an external one |
 | TSIC 306 group-head probe | GPIO26 | ZACwire, external Vcc. Display only |
 | Solid state relay | GPIO13 | Switches the heating element, up to about 1.3 kW. The SSR must be rated for it |
@@ -34,18 +34,36 @@ Pins, defaults and the overtemperature cutoff are `substitutions` at the top of 
 
 ## Setup and flashing
 
-1. Install ESPHome (`pip install esphome`, or use the ESPHome dashboard add-on).
-2. Copy `secrets.yaml.sample` to `secrets.yaml` and fill in your values. Generate the API encryption key with `openssl rand -base64 32`. `secrets.yaml` is gitignored: never commit it.
-3. Check the config: `esphome config rancilio-silvia.yaml`
-4. First flash over USB: `esphome run rancilio-silvia.yaml` (choose the serial port).
-5. Later updates go over the air: `esphome run rancilio-silvia.yaml` (choose the network device). OTA is password protected.
-6. In Home Assistant, accept the discovered device and enter the API encryption key.
+The repo holds the whole config, without secrets. A small device file adds the name, WiFi and API key:
 
-Logs: `esphome logs rancilio-silvia.yaml`.
+| File | Use |
+|---|---|
+| [`rancilio-silvia.yaml`](rancilio-silvia.yaml) | The device config, loaded as a package |
+| [`builder/rancilio-silvia.yaml`](builder/rancilio-silvia.yaml) | Device file for the ESPHome Device Builder. Pulls the config from GitHub at a pinned tag |
+| [`builder/starter.yaml`](builder/starter.yaml) | First firmware when coming from v1. Can't heat |
+| [`local.yaml`](local.yaml) | Device file that builds your working copy |
+| [`bench.yaml`](bench.yaml) | Overlay that simulates sensor faults for the [bench checklist](#bench-checklist) |
+
+**With the Device Builder:** create a device named `rancilio-silvia`, add the secrets listed in `secrets.yaml.sample`, and paste `builder/rancilio-silvia.yaml` into it. To update, bump `ref` and install.
+
+**On the command line:**
+
+1. Install ESPHome (`pip install esphome`).
+2. Copy `secrets.yaml.sample` to `secrets.yaml` and fill in your values. Generate the API encryption key with `openssl rand -base64 32`. `secrets.yaml` is gitignored: never commit it.
+3. Check the config: `esphome config local.yaml`
+4. Flash and follow the logs: `esphome run local.yaml`. Use the serial port the first time and the network afterwards.
+
+In Home Assistant, accept the discovered device and enter the API encryption key. The same key encrypts and protects OTA updates.
 
 The TSIC driver is the external component [xs5871/esphome-tsic](https://github.com/xs5871/esphome-tsic), pinned to a commit in the config.
 
 ### Migrating from v1
+
+You can flash over the air. Keep the machine switched off, with only the ESP powered, until the bench checklist has passed.
+
+1. Build `builder/starter.yaml` in the Device Builder and download the **OTA** binary, not the factory one. It must be under 1.25 MB (1310720 bytes), the app slot size of the v1 flash layout. OTA updates keep that layout, so the limit applies to later firmware too.
+2. Upload it at `http://<device>/update`. If the device can't join your WiFi, it opens the hotspot `Rancilio Silvia Rescue`. If that doesn't appear either, flash over USB.
+3. Once the device is online, replace the starter with `builder/rancilio-silvia.yaml` and install it wirelessly.
 
 v2 creates new entities. In Home Assistant, delete the old MQTT sensors, the `input_number` helpers, the statestream config and the related automations. The MQTT broker and the `rancilio/*` topics are no longer used by this device.
 
@@ -84,7 +102,8 @@ TSIC group head ─► Group head temperature (display only)
   3. Boiler below the coldstart temperature → full power (coldstart boost, bypasses the PID and the duty cap)
   4. Otherwise → PID output × duty cap
 - The SSR is switched time-proportionally over a 5 s period. A level of 0.2 means 1 s on, 4 s off.
-- The climate always boots in HEAT mode. The machine's main switch is the real on/off switch.
+- The machine's mains switch or socket is the real on/off switch; the ESP stays on. While the machine is off, the ESP sees a cold boiler and asks for heat, so **Heater** can read on although no power flows. Heating starts when the machine is switched on.
+- Power-cycling the ESP always starts in HEAT, even without WiFi or Home Assistant. When the ESP restarts itself (WiFi outage, crash, update, Restart button), it keeps the last mode.
 
 ## Tuning
 
@@ -104,27 +123,30 @@ All safety decisions sit in the heater gate between the PID and the SSR. Nothing
 | ID | Behaviour |
 |---|---|
 | S1 | When the boiler reading is invalid (no data for more than 2 s, `sensor_timeout`, a parity failure, or no reading at all since boot), the heater is off and **Fault** is on. Heating resumes on its own once valid readings return. |
-| S2 | When the boiler reaches **130 °C** (`overtemp_cutoff`), the heater switches off immediately and the fault is **latched**. **Reset fault** clears it only while the boiler reads valid and below 120 °C (cutoff minus `overtemp_reset_margin`). A power cycle also clears it. |
+| S2 | When the boiler reaches **130 °C** (`overtemp_cutoff`), the heater switches off immediately and the fault is **latched**. **Reset fault** clears it only while the boiler reads valid and below 120 °C (cutoff minus `overtemp_reset_margin`). Any ESP restart also clears it, but switching the machine off doesn't. At or above the cutoff the heater stays off even after a restart. |
 | S3 | The cutoff is fixed in the firmware (`overtemp_cutoff` substitution). Home Assistant cannot change it. |
-| S4 | Heating never depends on WiFi, Home Assistant or OTA. The device doesn't reboot when Home Assistant is absent. A long WiFi outage triggers ESPHome's standard WiFi reboot, after which target and tuning are restored. |
-| S5 | After boot, the SSR stays off until the first valid boiler reading. The climate then runs in HEAT with the restored target and tuning. |
+| S4 | Heating never depends on WiFi, Home Assistant or OTA. The device doesn't reboot when Home Assistant is absent. A long WiFi outage triggers ESPHome's standard WiFi reboot, after which mode, target and tuning are restored. |
+| S5 | After boot, the SSR stays off until the first valid boiler reading. The climate then runs with the restored target and tuning: in HEAT after a power cycle, in the last mode after the ESP restarted itself. |
 | S6 | All of the above is enforced in one place, the heater gate. |
 
-Boot-in-HEAT assumes the ESP is powered through the machine's main switch. If yours is on permanent power, revisit that.
+Two supplies feed the machine. **Unplug both the machine and the ESP supply before opening it.**
 
 ## Bench checklist
 
-Run this with the SSR **not connected to mains**: watch GPIO13 with an LED or a multimeter.
+Run this with the machine **switched off** at the socket and at its own switch, so the heater has no power, or with the SSR disconnected. Load the `bench.yaml` overlay: it adds **Bench temperature offset**, which shifts the boiler reading, and **Bench sensor loss**, which silences the boiler probe. In the Device Builder, use `files: [rancilio-silvia.yaml, bench.yaml]`. Watch **Heater** and the logs.
 
-- Both probes read plausible values. Changing the group-head reading doesn't change the output.
-- Unplug the boiler probe: the output goes off within about 2 s and Fault turns on. Plug it back in: heating recovers (S1).
-- Boot with the boiler probe unplugged: the output stays off and Fault is on (S1, S5).
-- Flash with a temporarily low `overtemp_cutoff` to fake an overtemperature: the output goes off and stays off. Reset fault is refused while hot and works below the margin. A power cycle clears the latch (S2).
+- Both probes read plausible values.
+- Sensor loss on: Heater goes off within about 2 s and Fault turns on. Off: heating recovers (S1).
+- Restart with sensor loss on: Heater stays off and Fault is on (S1, S5).
+- Offset the boiler to 130 °C or more: Heater goes off and stays off. Reset fault is refused at 120 °C or more and works below (S2).
 - The cutoff isn't exposed as any Home Assistant entity (S3).
 - Stop Home Assistant or block the API: the output keeps switching, and there's no reboot after more than 15 minutes (S4).
 - Below coldstart the duty is 100 %. Above coldstart it is at most the duty cap.
-- Change Kp/Ki/Kd, the duty cap, coldstart and the target in Home Assistant, then reboot: the values are restored and applied, and the climate is in HEAT (S5).
+- Change Kp/Ki/Kd, the duty cap, coldstart and the target, then restart: the values are restored and applied (S5).
+- Set the climate to OFF and press Restart: it stays OFF. Power-cycle the ESP: it is in HEAT (S5).
 - Autotune output still respects the gate and the duty cap (S6).
+
+Then install the normal config without the overlay. The overlay can't show how a real broken probe wire behaves, or that the SSR switches off, so stay beside the machine for the first heat-up, with water in the boiler. Cut the mains if the boiler passes 110 °C, or keeps climbing while Heater is off.
 
 ## Contributing
 
