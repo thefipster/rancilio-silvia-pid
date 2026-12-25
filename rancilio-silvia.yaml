@@ -27,7 +27,7 @@ substitutions:
   default_target_temperature: "92.0"
   target_temperature_min: "80.0"
   target_temperature_max: "100.0"
-  default_coldstart_temperature: "85.0"
+  default_coldstart_temperature: "75.0"
   coldstart_temperature_min: "60"
   coldstart_temperature_max: "95"
   default_duty_cap: "0.2"

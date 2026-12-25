@@ -107,7 +107,7 @@ TSIC group head ─► Group head temperature (display only)
 
 ## Tuning
 
-The defaults are converted from v1: Kp 0.055, Ki 0.255, Kd 0, duty cap 0.2, coldstart 85 °C. They are v1's gains divided by 1000, because v1's output range was 0–1000 ms and this one is 0–1. Expect some retuning.
+The defaults are converted from v1: Kp 0.055, Ki 0.255, Kd 0, duty cap 0.2. Coldstart is 75 °C (v1: 85 °C), because the boiler keeps climbing by up to about 16 °C after full power stops. The gains are v1's divided by 1000, because v1's output range was 0–1000 ms and this one is 0–1. Expect some retuning.
 
 - Change **Kp / Ki / Kd** in Home Assistant. Each change applies to the PID at once and is stored on the device.
 - **Duty cap** trades heat-up speed against overshoot: the 1.3 kW element easily overshoots the small boiler.
