@@ -20,6 +20,8 @@ substitutions:
   # Sensors
   sensor_update_interval: 500ms   # also the PID loop rate: the PID computes on every boiler reading
   sensor_timeout: 2s              # silence longer than this makes the reading invalid (NaN)
+  boiler_max_step: "5.0"          # °C; a larger change between two boiler readings is a jump
+  boiler_jump_readings: "3"       # readings in a row that must agree before a jump is believed
   boiler_offset: "0.0"            # calibration offset in °C
   group_offset: "0.0"
 
@@ -131,7 +133,30 @@ sensor:
     update_interval: ${sensor_update_interval}
     filters:
       - offset: ${boiler_offset}
-      # Rejects single corrupt readings that pass the parity check. send_every must be 1,
+      # Drops short runs of corrupt readings that pass the parity check. The boiler changes by
+      # less than boiler_max_step between readings, so a larger jump is only believed once
+      # boiler_jump_readings readings in a row agree on it. The first reading after boot counts
+      # as a jump too. Dropped readings are silence to the timeout below, never an old value.
+      - lambda: |-
+          static float accepted = NAN;
+          static float candidate = NAN;
+          static int agreeing = 0;
+          const float max_step = ${boiler_max_step};
+          if (std::abs(x - accepted) <= max_step) {
+            accepted = x;
+            agreeing = 0;
+            return x;
+          }
+          agreeing = agreeing > 0 && std::abs(x - candidate) <= max_step ? agreeing + 1 : 1;
+          candidate = x;
+          if (agreeing < ${boiler_jump_readings}) {
+            ESP_LOGW("boiler", "Unconfirmed reading %.1f °C dropped (last accepted: %.1f °C)", x, accepted);
+            return {};
+          }
+          accepted = x;
+          agreeing = 0;
+          return x;
+      # Smooths single corrupt readings too small to count as a jump. send_every must be 1,
       # otherwise the sensor publishes too rarely for the timeout below.
       - median:
           window_size: 3
@@ -163,7 +188,7 @@ sensor:
     update_interval: ${sensor_update_interval}
     filters:
       - offset: ${group_offset}
-      # Same as for the boiler: rejects single corrupt readings.
+      # Rejects single corrupt readings. Display only, so it needs no jump check.
       - median:
           window_size: 3
           send_every: 1

@@ -4,7 +4,17 @@
 substitutions:
   # Feeds the simulated offset through the normal filter chain, so the real gate,
   # cutoff and reset margin are tested.
-  boiler_offset: !lambda return id(sim_offset).state;
+  # Each reading evaluates this once, so sim_corrupt_readings counts readings.
+  boiler_offset: !lambda |-
+    if (id(sim_corrupt_readings) == 0) return id(sim_offset).state;
+    id(sim_corrupt_readings)--;
+    return id(sim_offset).state + 150.0f;
+
+globals:
+  # How many of the next boiler readings are still to be corrupted.
+  - id: sim_corrupt_readings
+    type: int
+    initial_value: "0"
 
 esphome:
   on_boot:
@@ -27,6 +37,13 @@ number:
     step: 0.5
     initial_value: 0
     optimistic: true
+
+button:
+  # Two false readings in a row far above the cutoff, like a disturbed probe signal.
+  - platform: template
+    name: Bench corrupt readings
+    on_press:
+      - lambda: id(sim_corrupt_readings) = 2;
 
 switch:
   # Suspending the driver makes it publish nothing, like a disconnected probe. The state
